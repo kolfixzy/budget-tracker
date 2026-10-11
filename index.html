@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Budget Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#f5f8f6;--card:#fff;--ink:#14231c;--mute:#5d6f66;--line:#dde6e1;--accent:#0b6b4a;--on:#fff;--in:#0b6b4a;--out:#b4372b;--chipL:28%;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1512;--card:#16201b;--ink:#e6efe9;--mute:#98aaa1;--line:#27352e;--accent:#3fbf8a;--on:#06130d;--in:#4cd29a;--out:#ff8a7a;--chipL:78%}}
+:root[data-theme="dark"]{--bg:#0e1512;--card:#16201b;--ink:#e6efe9;--mute:#98aaa1;--line:#27352e;--accent:#3fbf8a;--on:#06130d;--in:#4cd29a;--out:#ff8a7a;--chipL:78%}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Plus Jakarta Sans",system-ui,"Segoe UI",Arial,sans-serif}
+main{max-width:1020px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:20px}
+.sub{color:var(--mute);margin:0;max-width:60ch}
+#who{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.up{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.btn{display:inline-block;font:inherit;border:0;background:var(--accent);color:var(--on);font-weight:700;padding:10px 18px;border-radius:8px;cursor:pointer}
+.btn.alt{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn:focus-within,.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.ghost{font:inherit;font-size:13px;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.hint{color:var(--mute);font-size:13px;flex:1;min-width:220px}
+#auth{max-width:420px}
+#auth h2{margin-top:0}
+.fields{display:grid;gap:12px;margin-bottom:14px}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+#msg{color:var(--out);margin:12px 0 0;font-weight:500}
+#msg.ok{color:var(--accent)}
+#status{color:var(--mute);font-size:13px;min-height:20px;margin:10px 0 0}
+#toast{position:sticky;top:calc(8px + env(safe-area-inset-top,0px));z-index:5;font-size:14px;min-height:20px;margin:8px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#toast:not(:empty){background:var(--card);border:1px solid var(--accent);border-radius:10px;padding:10px 12px}
+.ask{font:inherit;font-size:13px;font-weight:700;border:1px solid var(--accent);border-radius:8px;padding:5px 12px;cursor:pointer;background:transparent;color:var(--accent)}
+.ask:first-of-type{background:var(--accent);color:var(--on)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 14px}
+select,input[type=search],input[type=email],input[type=password]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+input[type=search]{flex:1;min-width:200px}
+select:focus,input:focus{outline:3px solid var(--accent);outline-offset:1px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.stat b{display:block;font-size:22px;letter-spacing:-.01em}
+.stat span{color:var(--mute);font-size:13px}
+.in{color:var(--in)}.out{color:var(--out)}
+h2{font-size:17px;margin:24px 0 10px}
+.cat{display:grid;grid-template-columns:150px 1fr 120px;gap:10px;align-items:center;padding:5px 0;font-size:14px}
+.track{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.fill{height:100%;background:hsl(var(--h) var(--s,70%) 50%)}
+.cat .v{text-align:right}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table{border-collapse:collapse;width:100%;min-width:720px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:500;background:var(--card)}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.d{white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.dim td{opacity:.5}
+.chip{--s:70%;font:inherit;font-size:13px;font-weight:500;border:0;border-radius:999px;padding:4px 10px;cursor:pointer;background:hsl(var(--h) var(--s) 50%/.18);color:hsl(var(--h) calc(var(--s) - 15%) var(--chipL))}
+.chip option{background:var(--card);color:var(--ink)}
+.note{color:var(--mute);font-size:13px;margin:10px 2px}
+.btn.danger{background:var(--out);color:var(--on)}
+.ghost.danger{color:var(--out);border-color:var(--out)}
+label.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--mute);margin-bottom:14px}
+details.card{margin-top:28px;font-size:14px}
+details summary{cursor:pointer;font-weight:700}
+details ul{padding-left:20px;margin:6px 0}
+#danger{margin-top:28px}
+#danger h2{margin-top:0}
+#delBox{margin-top:14px;max-width:420px}
+#delMsg{color:var(--out);font-size:13px;min-height:18px;margin:8px 0 0}
+[hidden]{display:none!important}
+@media (max-width:560px){.cat{grid-template-columns:110px 1fr 90px}}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+  <div>
+    <h1>Budget Tracker</h1>
+    <p class="sub">Upload your bank statement and see your spending sorted by category and month. Your transactions are saved to your own account.</p>
+  </div>
+  <div id="who" hidden><span id="email"></span><button class="ghost" id="logout" type="button">Log out</button></div>
+</div>
+
+<section id="auth" class="card" hidden>
+  <h2>Log in or create an account</h2>
+  <form id="authForm">
+    <div class="fields">
+      <label class="f">Email<input id="em" type="email" autocomplete="email" required></label>
+      <label class="f">Password (at least 6 characters)<input id="pw" type="password" autocomplete="current-password" minlength="6" required></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="agree"> <span>I have read the privacy notice at the bottom of this page and understand this is a test version. (Needed to create an account.)</span></label>
+    <div class="btns">
+      <button class="btn" id="login" type="submit">Log in</button>
+      <button class="btn alt" id="signup" type="button">Create account</button>
+    </div>
+  </form>
+</section>
+<p id="msg" role="alert"></p>
+
+<section id="main" hidden>
+  <div class="card up">
+    <label class="btn">Upload statement<input type="file" id="file" accept=".csv,.xlsx,.xls"></label>
+    <span class="hint">CSV or Excel. For Opay Excel files, the Wallet sheet is used and money moved between your wallet and OWealth is left out of the totals. Uploading the same statement twice is safe: transactions already saved are skipped.</span>
+  </div>
+  <p id="status" aria-live="polite"></p>
+  <p id="empty" class="note" hidden>You have no saved transactions yet. Upload a statement to get started.</p>
+
+  <section id="app" hidden>
+    <div class="bar">
+      <select id="month" aria-label="Month"></select>
+      <input type="search" id="q" placeholder="Search description, category or amount" aria-label="Search transactions">
+    </div>
+    <div class="stats">
+      <div class="card stat"><span>Money in</span><b class="in" id="sIn"></b></div>
+      <div class="card stat"><span>Money out</span><b class="out" id="sOut"></b></div>
+      <div class="card stat"><span>Difference</span><b id="sNet"></b></div>
+    </div>
+    <h2>Spending by category</h2>
+    <div class="card" id="cats"></div>
+    <h2>Transactions</h2>
+    <div id="toast" aria-live="polite"></div>
+    <div class="wrap">
+      <table>
+        <thead><tr><th>Date (day/month/year)</th><th>Description</th><th class="n">Money in</th><th class="n">Money out</th><th>Category</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note" id="count"></p>
+  </section>
+
+  <section id="danger" class="card">
+    <h2>Your data</h2>
+    <p class="hint">You can remove everything this app has saved about you at any time.</p>
+    <button class="ghost danger" id="delOpen" type="button">Delete all my data</button>
+    <div id="delBox" hidden>
+      <p>This permanently deletes all your saved transactions, uploads and category rules. It cannot be undone.</p>
+      <label class="chk"><input type="checkbox" id="delAcct"> <span>Also delete my login account (my email address)</span></label>
+      <label class="f">Type DELETE to confirm<input id="delTxt" autocomplete="off"></label>
+      <div class="btns" style="margin-top:12px">
+        <button class="btn danger" id="delGo" type="button" disabled>Delete permanently</button>
+        <button class="ghost" id="delNo" type="button">Cancel</button>
+      </div>
+      <p id="delMsg" role="alert"></p>
+    </div>
+  </section>
+</section>
+
+<details id="privacy" class="card">
+  <summary>Privacy notice (test version)</summary>
+  <p><b>This is a test version.</b> It may contain mistakes, change without warning, or be switched off and its data deleted. Do not rely on it as your only record of anything.</p>
+  <p><b>What is stored when you use it</b></p>
+  <ul>
+    <li>Your email address, and a scrambled (hashed) version of your password. Your real password is never stored.</li>
+    <li>For each transaction you upload: the date and time, the description exactly as it appears on your statement (this can include names of people and businesses and partly hidden account numbers), money in, money out, balance after, channel (such as Mobile), the bank's reference number, and the category.</li>
+    <li>Your category choices, and the rules created when you choose "Apply to all".</li>
+  </ul>
+  <p><b>What is not stored:</b> the uploaded file itself, its file name, and the account name and account number printed at the top of your statement. Your file is read inside your browser, and only the transactions listed above are sent to the database.</p>
+  <p><b>Who can see your data:</b> only you, when you are logged in. The person running this test and the database provider (Supabase) can technically access stored data. Your data is not sold or shared with anyone else. <span id="contact"></span></p>
+  <p><b>Your control:</b> after logging in, use "Delete all my data" to remove everything this app saved about you, and tick the box to remove your login account too. Please use an edited or sample statement if you are not comfortable uploading a real one.</p>
+</details>
+</main>
+
+<script>
+/* ===== STEP 1: PUT YOUR SUPABASE DETAILS HERE (these two lines are the only place) =====
+   Find them in Supabase: Project Settings > API (or API Keys).
+   - Project URL: looks like https://abcdefghijkl.supabase.co
+   - Public key: the "anon" key (or "publishable" key). It is safe to put in this page.
+   NEVER paste the "service_role" key, the "secret" key, or your database password here. */
+const SUPABASE_URL = "https://jbwmmewgnlmugwitsqcm.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_GKuD00aljVBJxuD40CLOtQ_8doo06h8";
+/* Optional: your email address, shown in the privacy notice for questions and removal requests. */
+const CONTACT_EMAIL = "kofixzy@gmail.com";
+/* ===== end of Supabase details ===== */
+
+/* ===== STEP 2 (optional): categories and keywords =====
+   Order matters: the first category whose keyword matches wins.
+   Matching ignores capital letters and looks at the whole description,
+   so a name like "FoodExpress" matches the keyword "food".
+   Keywords of 3 letters or fewer must match a whole word (so "bus" will not match "business"). */
+const CATEGORIES = [
+  {name:"Internal",         hue:200, s:15, keys:["auto-save to owealth","owealth withdrawal","owealth deposit"]},
+  {name:"Bank Charges",     hue:350, keys:["vat on","stamp duty","ussd charge","sms alert"]},
+  {name:"Food",             hue:28,  keys:["food","restaurant","bukka","chicken","shoprite","kitchen","cafe","bakery","eatery","suya","canteen","pizza"]},
+  {name:"Transport",        hue:215, keys:["bolt","uber","fuel","bus","transport","taxi","keke","indrive"]},
+  {name:"Data and Airtime", hue:265, keys:["mtn","airtel","glo","9mobile","data","airtime"]},
+  {name:"Bills",            hue:45,  keys:["dstv","gotv","electricity","nepa","subscription","netflix","showmax"]},
+  {name:"School",           hue:175, keys:["fees","textbook","print","school","tuition","stationery"]},
+  {name:"Transfers",        hue:320, keys:["transfer to","trf"]},
+  {name:"Income",           hue:140, keys:[]},   /* money coming in is labelled Income automatically */
+  {name:"Other",            hue:220, s:10, keys:[]}
+];
+/* ===== end of editable part ===== */
+
+const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const MON=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const fmt=n=>"₦"+n.toLocaleString("en-NG",{minimumFractionDigits:2,maximumFractionDigits:2});
+const catInfo=n=>CATEGORIES.find(c=>c.name===n)||CATEGORIES[CATEGORIES.length-1];
+
+const hit=(t,k)=>k.length<=3?new RegExp("(^|[^a-z0-9])"+k+"($|[^a-z0-9])").test(t):t.includes(k);
+function categorise(desc,isCredit){
+  const t=desc.toLowerCase();
+  if(CATEGORIES[0].keys.some(k=>hit(t,k)))return "Internal";
+  if(isCredit)return "Income";
+  for(const c of CATEGORIES)if(c.keys.some(k=>hit(t,k)))return c.name;
+  return "Other";
+}
+const key=d=>d.split("|")[0].replace(/\s+/g," ").trim().toLowerCase();
+
+/* Dates are always read day first (European style): 12/08/2026 is 12 August 2026 */
+function parseDate(v){
+  let d,m,y,H=0,M=0,S=0,a;
+  if(v instanceof Date&&!isNaN(v)){d=v.getDate();m=v.getMonth()+1;y=v.getFullYear();H=v.getHours();M=v.getMinutes();S=v.getSeconds();}
+  else if(typeof v==="number"){const u=new Date(Math.round((v-25569)*864e5));d=u.getUTCDate();m=u.getUTCMonth()+1;y=u.getUTCFullYear();H=u.getUTCHours();M=u.getUTCMinutes();S=u.getUTCSeconds();}
+  else{
+    const s=String(v).trim(),tm=s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if(tm){H=+tm[1];M=+tm[2];S=+(tm[3]||0);}
+    if(a=s.match(/^(\d{1,2})[\s\/\-.]+([A-Za-z]{3,9})[\s\/\-.,]+(\d{4})/)){d=+a[1];m=MON.indexOf(a[2].slice(0,3).toLowerCase())+1;y=+a[3];}
+    else if(a=s.match(/^(\d{4})-(\d{2})-(\d{2})/)){y=+a[1];m=+a[2];d=+a[3];}
+    else if(a=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/)){d=+a[1];m=+a[2];y=+a[3]<100?2000+(+a[3]):+a[3];}
+    else return null;
+  }
+  if(!d||!m||!y||m>12)return null;
+  return{d,m,y,H,M,S,ts:Date.UTC(y,m-1,d,H,M,S),mk:y+"-"+pad(m),
+    iso:`${y}-${pad(m)}-${pad(d)}T${pad(H)}:${pad(M)}:${pad(S)}`,day:`${y}-${pad(m)}-${pad(d)}`};
+}
+const num=v=>{if(typeof v==="number")return v;const n=parseFloat(String(v).replace(/[^0-9.\-]/g,""));return isNaN(n)?0:n;};
+
+/* Some banks (Opay included) write a wrong sheet range that skips the top rows,
+   so the real range is worked out from the cells themselves. */
+function fixRange(ws){
+  let r0=1e9,r1=-1,c0=1e9,c1=-1;
+  for(const k in ws){if(k[0]==="!")continue;const a=XLSX.utils.decode_cell(k);r0=Math.min(r0,a.r);r1=Math.max(r1,a.r);c0=Math.min(c0,a.c);c1=Math.max(c1,a.c);}
+  if(r1>=0)ws["!ref"]=XLSX.utils.encode_range({s:{r:r0,c:c0},e:{r:r1,c:c1}});
+  return ws;
+}
+
+/* Turns the sheet's rows into a clean list of transactions */
+function parseGrid(grid){
+  let h=-1,col={};
+  for(let i=0;i<Math.min(grid.length,60);i++){
+    const hd=grid[i].map(c=>String(c).toLowerCase()),f=re=>hd.findIndex(c=>re.test(c));
+    const c={date:f(/date/),desc:f(/desc|narrat|detail|remark/),debit:f(/debit|withdraw|money out|paid out/),credit:f(/credit|deposit|money in|paid in/),
+             ref:f(/reference|transaction id/),bal:f(/balance/),chan:f(/channel/)};
+    if(c.date>=0&&c.desc>=0&&c.debit>=0&&c.credit>=0){h=i;col=c;break;}
+  }
+  if(h<0)throw new Error("Could not find the columns. The file needs headings for date, description, debit and credit.");
+  const list=[];
+  for(const r of grid.slice(h+1)){
+    const dt=parseDate(r[col.date]);if(!dt)continue;
+    const desc=String(r[col.desc]).replace(/\s+/g," ").trim(),out=num(r[col.debit]),inn=num(r[col.credit]);
+    if(!out&&!inn)continue;
+    list.push({dt,desc,out,inn,
+      bal:col.bal>=0&&r[col.bal]!==""?num(r[col.bal]):null,
+      chan:col.chan>=0?String(r[col.chan]).trim()||null:null,
+      ref:col.ref>=0?String(r[col.ref]).trim():""});
+  }
+  if(!list.length)throw new Error("No transactions were found in this file.");
+  return list;
+}
+
+/* ---------------- everything below needs the page ---------------- */
+let sb=null,user=null,rows=[],rules={};
+
+function setMsg(t,ok){const m=$("msg");m.textContent=t||"";m.className=ok?"ok":"";}
+const setStatus=t=>{$("status").textContent=t||"";};
+function fail(e){
+  let t=(e&&e.message)||"Something went wrong.";
+  if(/schema cache|does not exist|permission denied/i.test(t))t+=" Did you run supabase-setup.sql in the Supabase SQL Editor?";
+  setMsg(t);setStatus("");
+}
+
+function init(){
+  $("contact").textContent=CONTACT_EMAIL?"Questions or removal requests: "+CONTACT_EMAIL+".":"";
+  if(typeof supabase==="undefined"){setMsg("Could not load the Supabase library. Check your internet connection and reload.");return;}
+  if(!/^https:\/\//.test(SUPABASE_URL)||SUPABASE_ANON_KEY.startsWith("PASTE")){
+    setMsg("Add your Supabase project URL and public key at the top of this file (look for PASTE_YOUR_...).");return;}
+  sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+  $("auth").hidden=false;   /* shown until Supabase confirms there is a logged-in user */
+  /* the callback only hands over to onSession; Supabase calls must not run inside it directly */
+  sb.auth.onAuthStateChange((_e,session)=>setTimeout(()=>onSession(session),0));
+}
+
+async function onSession(session){
+  const u=session?session.user:null;
+  if(u&&user&&u.id===user.id){user=u;return;}   /* token refresh: nothing to reload */
+  user=u;rows=[];rules={};
+  $("rows").innerHTML="";$("cats").innerHTML="";$("toast").textContent="";   /* nothing from the last user stays in the page */
+  closeDel();
+  $("who").hidden=!u;$("auth").hidden=!!u;$("main").hidden=!u;$("app").hidden=true;$("empty").hidden=true;
+  setStatus("");
+  if(!u)return;
+  setMsg("");$("email").textContent=u.email;
+  try{await loadRules();await loadAll();}catch(e){fail(e);}
+}
+
+/* ---- sign up, log in, log out ---- */
+function creds(){
+  const email=$("em").value.trim(),password=$("pw").value;
+  if(!email||password.length<6){setMsg("Enter your email and a password of at least 6 characters.");return null;}
+  return{email,password};
+}
+$("authForm").addEventListener("submit",async e=>{
+  e.preventDefault();if(!sb)return;const c=creds();if(!c)return;
+  setMsg("");$("login").disabled=true;
+  const{error}=await sb.auth.signInWithPassword(c);
+  $("login").disabled=false;if(error)setMsg(error.message);
+});
+$("signup").addEventListener("click",async()=>{
+  if(!sb)return;const c=creds();if(!c)return;
+  if(!$("agree").checked)return setMsg("Please tick the box to confirm you have read the privacy notice.");
+  setMsg("");$("signup").disabled=true;
+  const{data,error}=await sb.auth.signUp(c);
+  $("signup").disabled=false;
+  if(error)return setMsg(error.message);
+  if(!data.session)setMsg("Account created. Check your email for a confirmation link, then log in.",true);
+});
+$("logout").addEventListener("click",()=>sb&&sb.auth.signOut());
+
+/* ---- loading saved data ---- */
+async function loadRules(){
+  const{data,error}=await sb.from("category_rules").select("description_key,category");
+  if(error)throw error;
+  rules={};data.forEach(r=>{rules[r.description_key]=r.category;});
+}
+async function loadAll(){
+  setStatus("Loading your saved transactions…");
+  const all=[];
+  for(let from=0;;from+=1000){   /* Supabase returns at most 1000 rows per request, so ask in pages */
+    const{data,error}=await sb.from("transactions")
+      .select("id,transaction_date,description,money_in,money_out,category")
+      .order("transaction_date",{ascending:false}).order("id").range(from,from+999);
+    if(error)throw error;
+    all.push(...data);if(data.length<1000)break;
+  }
+  rows=all.map(r=>({dbId:r.id,dt:parseDate(r.transaction_date),desc:r.description,out:num(r.money_out),inn:num(r.money_in),cat:r.category}))
+          .filter(r=>r.dt).map((r,i)=>({...r,id:i}));
+  const prev=$("month").value,mks=[...new Set(rows.map(r=>r.dt.mk))].sort().reverse();
+  $("month").innerHTML='<option value="all">All months</option>'+mks.map(k=>{const[y,m]=k.split("-");return`<option value="${k}">${MONTHS[m-1]} ${y}</option>`;}).join("");
+  if(mks.includes(prev))$("month").value=prev;
+  $("app").hidden=!rows.length;$("empty").hidden=!!rows.length;
+  setStatus(rows.length?`${rows.length} saved transactions loaded.`:"");
+  render();
+}
+
+/* ---- uploading and saving ---- */
+$("file").addEventListener("change",async e=>{
+  const f=e.target.files[0];e.target.value="";if(!f||!user)return;
+  setMsg("");
+  try{
+    if(f.size>5*1024*1024)throw new Error("This file is too large. The limit is 5 MB.");
+    setStatus("Reading file…");
+    const wb=XLSX.read(await f.arrayBuffer(),{type:"array",cellDates:true,raw:true});
+    const sheet=wb.SheetNames.find(n=>/wallet/i.test(n))||wb.SheetNames[0];
+    const list=parseGrid(XLSX.utils.sheet_to_json(fixRange(wb.Sheets[sheet]),{header:1,raw:true,defval:""}));
+
+    setStatus(`Saving ${list.length} transactions…`);
+    const days=list.map(x=>x.dt.day).sort();
+    const st=await sb.from("statements").insert({user_id:user.id,file_name:null,period_start:days[0],period_end:days[days.length-1]}).select("id").single();
+    if(st.error)throw st.error;
+    const seen={};
+    const payload=list.map(x=>{
+      let ref=x.ref||["fp",x.dt.iso,x.desc,x.out,x.inn,x.bal].join("|");
+      seen[ref]=(seen[ref]||0)+1;if(seen[ref]>1)ref+="|#"+seen[ref];
+      const rule=rules[key(x.desc)];
+      return{user_id:user.id,statement_id:st.data.id,transaction_date:x.dt.iso,description:x.desc,money_in:x.inn,money_out:x.out,
+             balance_after:x.bal,channel:x.chan,reference:ref,
+             category:rule||categorise(x.desc,x.inn>0&&!x.out),category_set_by_user:!!rule};
+    });
+    let added=0;
+    for(let i=0;i<payload.length;i+=500){
+      const r=await sb.from("transactions").upsert(payload.slice(i,i+500),{onConflict:"user_id,reference",ignoreDuplicates:true}).select("id");
+      if(r.error)throw r.error;
+      added+=r.data.length;
+    }
+    if(!added)await sb.from("statements").delete().eq("id",st.data.id);   /* nothing new: drop the empty upload record */
+    await loadAll();
+    setStatus(added?`Saved ${added} new transactions${added<list.length?` (${list.length-added} were already saved and skipped)`:""}.`
+                   :"Nothing new to save: every transaction in this file was already saved.");
+  }catch(err){fail(err);}
+});
+
+/* ---- showing the data ---- */
+function render(){
+  const mk=$("month").value||"all",q=$("q").value.trim().toLowerCase();
+  const inMonth=rows.filter(r=>mk==="all"||r.dt.mk===mk);
+  let inn=0,out=0;const by={};
+  inMonth.forEach(r=>{if(r.cat==="Internal")return;inn+=r.inn;out+=r.out;if(r.out)by[r.cat]=(by[r.cat]||0)+r.out;});
+  $("sIn").textContent=fmt(inn);$("sOut").textContent=fmt(out);
+  const net=inn-out;$("sNet").textContent=(net<0?"-":"")+fmt(Math.abs(net));$("sNet").className=net<0?"out":"in";
+  const ent=Object.entries(by).sort((a,b)=>b[1]-a[1]),max=ent.length?ent[0][1]:1;
+  $("cats").innerHTML=ent.length?ent.map(([n,v])=>{const c=catInfo(n);return`<div class="cat"><span>${esc(n)}</span><div class="track"><div class="fill" style="--h:${c.hue};--s:${c.s||70}%;width:${(v/max*100).toFixed(1)}%"></div></div><span class="v">${fmt(v)}</span></div>`;}).join(""):'<span class="hint">No spending in this selection.</span>';
+  const list=inMonth.filter(r=>!q||(r.desc+" "+r.cat+" "+fmt(r.out)+" "+fmt(r.inn)+" "+r.out+" "+r.inn).toLowerCase().replace(/,/g,"").includes(q.replace(/,/g,""))).sort((a,b)=>b.dt.ts-a.dt.ts);
+  $("rows").innerHTML=list.slice(0,500).map(r=>{
+    const c=catInfo(r.cat);
+    return`<tr class="${r.cat==="Internal"?"dim":""}"><td class="d">${pad(r.dt.d)}/${pad(r.dt.m)}/${r.dt.y}</td><td>${esc(r.desc)}</td><td class="n in">${r.inn?fmt(r.inn):""}</td><td class="n out">${r.out?fmt(r.out):""}</td><td><select class="chip" data-i="${r.id}" style="--h:${c.hue};--s:${c.s||70}%" aria-label="Category">${CATEGORIES.map(x=>`<option${x.name===r.cat?" selected":""}>${x.name}</option>`).join("")}</select></td></tr>`;
+  }).join("");
+  $("count").textContent=list.length>500?`Showing the 500 newest of ${list.length} matching transactions. Pick a month or search to narrow them down.`:`${list.length} transaction${list.length===1?"":"s"}. Internal moves between your wallet and savings are dimmed and left out of the totals.`;
+}
+$("month").addEventListener("change",render);
+$("q").addEventListener("input",render);
+
+/* ---- changing categories (saved to your account) ---- */
+async function saveCategory(ids,cat){
+  for(let i=0;i<ids.length;i+=50){
+    const{error}=await sb.from("transactions").update({category:cat,category_set_by_user:true}).in("id",ids.slice(i,i+50));
+    if(error){$("toast").textContent="Could not save the change: "+error.message;return false;}
+  }
+  return true;
+}
+async function saveRule(k,cat){
+  const{error}=await sb.from("category_rules").upsert({user_id:user.id,description_key:k,category:cat},{onConflict:"user_id,description_key"});
+  if(!error)rules[k]=cat;
+}
+$("rows").addEventListener("change",async e=>{
+  const t=e.target;if(!t.dataset.i)return;
+  const r=rows[+t.dataset.i],k=key(r.desc),v=t.value,box=$("toast");
+  r.cat=v;render();                       /* totals and summary update straight away */
+  const saved=saveCategory([r.dbId],v);
+  const others=rows.filter(x=>x!==r&&key(x.desc)===k&&x.cat!==v);
+  box.textContent="";
+  if(!others.length){box.textContent=(await saved)?`Changed to ${v} and saved.`:box.textContent;return;}
+  const msg=document.createElement("span"),yes=document.createElement("button"),no=document.createElement("button");
+  msg.textContent=`Changed to ${v}. Apply it to the ${others.length} other transaction${others.length===1?"":"s"} with the same description (“${r.desc.split("|")[0].trim()}”)?`;
+  yes.textContent="Apply to all";no.textContent="Only this one";yes.className=no.className="ask";yes.type=no.type="button";
+  yes.onclick=async()=>{
+    others.forEach(x=>x.cat=v);render();box.textContent="Saving…";
+    const ok=await saveCategory(others.map(x=>x.dbId),v);await saveRule(k,v);
+    if(ok)box.textContent=`Changed ${others.length+1} transactions to ${v} and saved. New uploads will use this too.`;
+  };
+  no.onclick=()=>{box.textContent=`Changed only this transaction to ${v}.`;};
+  box.append(msg,yes,no);
+});
+
+/* ---- delete all my data ---- */
+function closeDel(){$("delBox").hidden=true;$("delOpen").hidden=false;$("delTxt").value="";$("delAcct").checked=false;$("delGo").disabled=true;$("delMsg").textContent="";}
+$("delOpen").addEventListener("click",()=>{$("delOpen").hidden=true;$("delBox").hidden=false;$("delTxt").focus();});
+$("delNo").addEventListener("click",closeDel);
+$("delTxt").addEventListener("input",()=>{$("delGo").disabled=$("delTxt").value.trim()!=="DELETE";});
+$("delGo").addEventListener("click",async()=>{
+  $("delGo").disabled=true;$("delMsg").textContent="Deleting…";
+  try{
+    for(const t of ["transactions","statements","category_rules"]){
+      const{error}=await sb.from(t).delete().eq("user_id",user.id);if(error)throw error;
+    }
+    if($("delAcct").checked){
+      const{error}=await sb.rpc("delete_my_account");if(error)throw error;
+      await sb.auth.signOut();setMsg("Your data and your account have been deleted.",true);return;
+    }
+    rules={};closeDel();await loadAll();setStatus("All your saved data has been deleted.");
+  }catch(e){$("delMsg").textContent="Could not delete everything: "+(e.message||e);$("delGo").disabled=false;}
+});
+
+init();
+</script>
+</body>
+</html>
