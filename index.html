@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 :root{--bg:#f5f8f6;--card:#fff;--ink:#14231c;--mute:#5d6f66;--line:#dde6e1;--accent:#0b6b4a;--on:#fff;--in:#0b6b4a;--out:#b4372b;--chipL:28%;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1512;--card:#16201b;--ink:#e6efe9;--mute:#98aaa1;--line:#27352e;--accent:#3fbf8a;--on:#06130d;--in:#4cd29a;--out:#ff8a7a;--chipL:78%}}
@@ -106,8 +107,8 @@ details ul{padding-left:20px;margin:6px 0}
 
 <section id="main" hidden>
   <div class="card up">
-    <label class="btn">Upload statement<input type="file" id="file" accept=".csv,.xlsx,.xls"></label>
-    <span class="hint">CSV or Excel. For Opay Excel files, the Wallet sheet is used and money moved between your wallet and OWealth is left out of the totals. Uploading the same statement twice is safe: transactions already saved are skipped.</span>
+    <label class="btn">Upload statement<input type="file" id="file" accept=".csv,.xlsx,.xls,.pdf"></label>
+    <span class="hint">Excel, CSV or PDF. For Opay statements, only the Wallet account is used, and money moved between your wallet and OWealth is left out of the totals. Uploading the same statement twice, or the Excel and PDF versions of it, is safe: transactions already saved are skipped.</span>
   </div>
   <p id="status" aria-live="polite"></p>
   <p id="empty" class="note" hidden>You have no saved transactions yet. Upload a statement to get started.</p>
@@ -268,6 +269,89 @@ function parseGrid(grid){
   return list;
 }
 
+/* ---------- PDF statements ----------
+   A PDF has no real table, only pieces of text with positions. Each transaction starts with a
+   date-time in the first column; the lines of text just above and below it (wrapped descriptions
+   and reference numbers) belong to it. Column positions come from the table's heading row.
+   Built for the Opay layout. Other banks' PDFs may not be recognised, and Excel/CSV is more reliable. */
+const TIME_RE=/^\d{1,2} [A-Za-z]{3,9} \d{4}( \d{1,2}(:\d{0,2}){0,2})?$/;   /* also matches a date-time cut off at a line break */
+const HDR=[["time",/^trans\.?\s*(time|date)/i],["value",/^value\s*date/i],["desc",/^description/i],["debit",/^debit(?!\s*count)/i],
+           ["credit",/^credit(?!\s*count)/i],["bal",/^balance/i],["chan",/^channel/i],["ref",/^transaction\s*ref/i]];
+function parsePdfPages(pages){
+  const isHdr=t=>HDR.some(([,re])=>re.test(t));
+  let cols=null,inTable=false,sec="";const summary={},anchors=[],loose=[];
+  pages.forEach((raw,pi)=>{
+    const items=raw.map(i=>({x:i.x,y:i.y,s:i.s.trim()})).filter(i=>i.s);
+    const mk=items.find(i=>i.x<100&&/^(wallet|savings|owealth)\s+account$/i.test(i.s));   /* start of an account section */
+    const h0=items.find(i=>HDR[0][1].test(i.s));                                            /* the table's heading row */
+    let hdrTop=0,hdrBottom=0;
+    if(h0){
+      const near=items.filter(i=>Math.abs(i.y-h0.y)<=14);
+      cols={};near.filter(i=>isHdr(i.s)).forEach(i=>{for(const[k,re]of HDR)if(re.test(i.s)&&cols[k]==null)cols[k]=i.x;});
+      hdrTop=Math.max(...near.map(i=>i.y))+4;hdrBottom=Math.min(...near.map(i=>i.y))-4;
+    }
+    if(mk){   /* the totals printed in the section's summary box, used later as a check */
+      const lim=h0?hdrTop:-Infinity;
+      const val=lab=>{const l=items.find(i=>i.s.toLowerCase()===lab&&i.y<mk.y&&i.y>lim);if(!l)return null;
+        const v=items.find(i=>i.y<l.y&&l.y-i.y<=20&&i.x>=l.x-3&&i.x<=l.x+60&&/\d/.test(i.s));return v?num(v.s):null;};
+      summary[mk.s.toLowerCase()]={td:val("total debit"),tc:val("total credit"),nd:val("debit count"),nc:val("credit count")};
+    }
+    /* which parts of this page are transaction table, and for which section */
+    const ev=[];if(mk)ev.push({y:mk.y+8,t:"m"});if(h0)ev.push({y:hdrTop,t:"h"});ev.sort((a,b)=>b.y-a.y);
+    const zones=[];let hi=Infinity,tbl=inTable,sc=sec;
+    for(const e of ev){
+      if(tbl)zones.push({hi,lo:e.y,sec:sc});
+      if(e.t==="m"){tbl=false;sc=mk.s;}else{tbl=true;hi=hdrBottom;}
+    }
+    if(tbl)zones.push({hi,lo:-Infinity,sec:sc});
+    inTable=tbl;sec=sc;
+    for(const i of items){
+      const z=zones.find(z=>i.y<z.hi&&i.y>=z.lo);if(!z||!cols)continue;
+      const it={...i,page:pi,sec:z.sec,cols};
+      (TIME_RE.test(i.s)&&Math.abs(i.x-cols.time)<=6?anchors:loose).push(it);
+    }
+  });
+  if(!anchors.length)throw new Error("No transaction table was recognised in this PDF. This reader is built for Opay statements. If your bank also offers an Excel or CSV statement, please upload that instead.");
+
+  const colOf=(c,x)=>{let k=null;for(const[n,cx]of Object.entries(c).sort((a,b)=>a[1]-b[1]))if(x>=cx-3)k=n;return k;};
+  const mine=new Map(anchors.map(a=>[a,[]]));
+  const maxA=Math.max(...anchors.map(a=>a.y)),minA=Math.min(...anchors.map(a=>a.y)),firstOf={},lastOf={};
+  anchors.forEach(a=>{if(!firstOf[a.page]||a.y>firstOf[a.page].y)firstOf[a.page]=a;if(!lastOf[a.page]||a.y<lastOf[a.page].y)lastOf[a.page]=a;});
+  for(const l of loose){   /* each leftover line of text goes to the nearest transaction on the same page */
+    let best=null,d=21;
+    for(const a of anchors)if(a.page===l.page&&a.sec===l.sec&&Math.abs(a.y-l.y)<d){d=Math.abs(a.y-l.y);best=a;}
+    if(!best){   /* a transaction split across a page break: the stray line belongs to the first/last transaction of the next/previous page */
+      const nx=firstOf[l.page+1],pv=lastOf[l.page-1];
+      if(nx&&nx.sec===l.sec&&l.y<=minA+60&&nx.y>=maxA-70)best=nx;
+      else if(pv&&pv.sec===l.sec&&l.y>=maxA-15&&pv.y<=minA+60)best=pv;
+    }
+    if(best)mine.get(best).push(l);
+  }
+  const all=[];
+  for(const a of anchors){
+    const g={};[a,...mine.get(a)].forEach(i=>{const k=colOf(a.cols,i.x);if(k)(g[k]=g[k]||[]).push(i);});
+    const t=k=>(g[k]||[]).slice().sort((p,q)=>p.page-q.page||Math.round(q.y)-Math.round(p.y)||p.x-q.x).map(i=>i.s);
+    /* a date-time can itself wrap onto a second line, so glue the pieces back together */
+    const dt=parseDate(t("time").join("").replace(/^(\d{1,2} [A-Za-z]{3,9} \d{4})(?=\d)/,"$1 ")),out=num(t("debit")[0]||""),inn=num(t("credit")[0]||"");
+    if(!dt||(!out&&!inn))continue;
+    all.push({sec:a.sec,page:a.page,y:a.y,dt,desc:t("desc").reduce((a,b)=>a+(a.endsWith("-")?"":" ")+b,"").replace(/\s+/g," ").trim(),out,inn,
+      bal:t("bal").length?num(t("bal")[0]):null,chan:t("chan").join(" ")||null,ref:t("ref").join("")});
+  }
+  all.sort((p,q)=>p.page-q.page||q.y-p.y);
+  /* keep only the wallet account, like the Excel reader does */
+  const secs=[...new Set(all.map(r=>r.sec))],use=secs.find(x=>/wallet/i.test(x))??secs[0];
+  const list=all.filter(r=>r.sec===use);
+  list.skipped=all.length-list.length;
+  const sm=summary[(use||"").toLowerCase()];
+  if(sm){
+    const td=list.reduce((n,r)=>n+r.out,0),tc=list.reduce((n,r)=>n+r.inn,0),nd=list.filter(r=>r.out).length,nc=list.filter(r=>r.inn).length;
+    const bad=(a,b)=>b!=null&&Math.abs(a-b)>0.005;
+    if(bad(td,sm.td)||bad(tc,sm.tc)||bad(nd,sm.nd)||bad(nc,sm.nc))
+      list.warning=`The totals read from this PDF (${nd} debits, ${nc} credits) do not match the totals printed on the statement (${sm.nd??"?"} debits, ${sm.nc??"?"} credits). Some rows may have been misread, so please check them. The Excel version of the statement is more reliable.`;
+  }
+  return list;
+}
+
 /* ---------------- everything below needs the page ---------------- */
 let sb=null,user=null,rows=[],rules={};
 
@@ -352,16 +436,53 @@ async function loadAll(){
   render();
 }
 
+
+/* ---- reading a PDF in the browser ---- */
+let pdfWorkerUrl=null;
+async function readPdf(file){
+  if(typeof pdfjsLib==="undefined")throw new Error("Could not load the PDF reader. Check your internet connection and reload.");
+  if(!pdfWorkerUrl)pdfWorkerUrl=URL.createObjectURL(new Blob(['importScripts("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js");'],{type:"text/javascript"}));
+  pdfjsLib.GlobalWorkerOptions.workerSrc=pdfWorkerUrl;
+  const data=new Uint8Array(await file.arrayBuffer());
+  let doc,password;
+  for(let tries=0;;tries++){
+    try{doc=await pdfjsLib.getDocument({data:data.slice(),password}).promise;break;}
+    catch(e){
+      if(e&&e.name==="PasswordException"&&tries<3){
+        password=window.prompt(tries?"That password was not right. Try again:":"This PDF is password protected. Enter its password:");
+        if(password===null)throw new Error("The PDF needs its password to be read.");
+        continue;
+      }
+      throw new Error("This PDF could not be read."+(e&&e.message?" ("+e.message+")":""));
+    }
+  }
+  const pages=[];
+  for(let n=1;n<=doc.numPages;n++){
+    setStatus(`Reading PDF page ${n} of ${doc.numPages}…`);
+    const tc=await(await doc.getPage(n)).getTextContent();
+    pages.push(tc.items.filter(i=>i.str.trim()).map(i=>({x:i.transform[4],y:i.transform[5],s:i.str})));
+    if(n%5===0)await new Promise(r=>setTimeout(r));   /* lets the progress message show */
+  }
+  if(!pages.some(p=>p.length))throw new Error("This PDF has no readable text (it may be a scan or photo). Please upload the Excel or CSV version instead.");
+  return parsePdfPages(pages);
+}
+
 /* ---- uploading and saving ---- */
 $("file").addEventListener("change",async e=>{
   const f=e.target.files[0];e.target.value="";if(!f||!user)return;
   setMsg("");
   try{
-    if(f.size>5*1024*1024)throw new Error("This file is too large. The limit is 5 MB.");
-    setStatus("Reading file…");
-    const wb=XLSX.read(await f.arrayBuffer(),{type:"array",cellDates:true,raw:true});
-    const sheet=wb.SheetNames.find(n=>/wallet/i.test(n))||wb.SheetNames[0];
-    const list=parseGrid(XLSX.utils.sheet_to_json(fixRange(wb.Sheets[sheet]),{header:1,raw:true,defval:""}));
+    const isPdf=/\.pdf$/i.test(f.name)||f.type==="application/pdf";
+    const limit=isPdf?25:5;
+    if(f.size>limit*1024*1024)throw new Error(`This file is too large. The limit is ${limit} MB.`);
+    let list;
+    if(isPdf)list=await readPdf(f);
+    else{
+      setStatus("Reading file…");
+      const wb=XLSX.read(await f.arrayBuffer(),{type:"array",cellDates:true,raw:true});
+      const sheet=wb.SheetNames.find(n=>/wallet/i.test(n))||wb.SheetNames[0];
+      list=parseGrid(XLSX.utils.sheet_to_json(fixRange(wb.Sheets[sheet]),{header:1,raw:true,defval:""}));
+    }
 
     setStatus(`Saving ${list.length} transactions…`);
     const days=list.map(x=>x.dt.day).sort();
@@ -386,6 +507,8 @@ $("file").addEventListener("change",async e=>{
     await loadAll();
     setStatus(added?`Saved ${added} new transactions${added<list.length?` (${list.length-added} were already saved and skipped)`:""}.`
                    :"Nothing new to save: every transaction in this file was already saved.");
+    if(list.skipped)setStatus($("status").textContent+` The savings (OWealth) part of the PDF, ${list.skipped} rows, was left out.`);
+    if(list.warning)setMsg(list.warning);
   }catch(err){fail(err);}
 });
 
